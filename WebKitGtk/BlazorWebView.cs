@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging;
 using System.Runtime.Versioning;
 using System.Web;
 using WebKit;
-using MemoryInputStream = Gio.Internal.MemoryInputStream;
 using Uri = System.Uri;
 
 namespace WebKitGtk;
@@ -14,7 +13,10 @@ namespace WebKitGtk;
 [UnsupportedOSPlatform("Windows")]
 public class BlazorWebView : WebView
 {
+	// Keep the public constructor available to existing callers while GirCore supports it.
+#pragma warning disable GirCore1007
 	public BlazorWebView(IServiceProvider serviceProvider)
+#pragma warning restore GirCore1007
 	{
 		_ = new WebViewManager(this, serviceProvider);
 	}
@@ -116,10 +118,11 @@ class WebViewManager : Microsoft.AspNetCore.Components.WebView.WebViewManager
 
 		if (TryGetResponseContent(uri, false, out var statusCode, out var statusMessage, out var content, out var headers))
 		{
+			using var responseContent = content;
 			using var ms = new MemoryStream();
-			content.CopyTo(ms);
-			var streamPtr = MemoryInputStream.NewFromData(ref ms.GetBuffer()[0], (nint)ms.Length, _ => { });
-			var inputStream = new Gio.InputStream(new Gio.Internal.InputStreamHandle(streamPtr, false));
+			responseContent.CopyTo(ms);
+			using var bytes = GLib.Bytes.New(ms.GetBuffer().AsSpan(0, (int)ms.Length));
+			using var inputStream = Gio.MemoryInputStream.NewFromBytes(bytes);
 			request.Finish(inputStream, ms.Length, headers["Content-Type"]);
 		}
 		else

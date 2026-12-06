@@ -71,7 +71,7 @@ internal class Program : IHostedService
 		{
 			Task.Run(() => 
 			{
-				Environment.ExitCode = _app.Run(0, []);
+				Environment.ExitCode = _app.Run([]);
 			});
 		});
 

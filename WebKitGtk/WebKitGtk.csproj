@@ -7,9 +7,9 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="GirCore.Gtk-4.0" Version="0.6.3" />
-		<PackageReference Include="GirCore.WebKit-6.0" Version="0.6.3" />
-		<PackageReference Include="Microsoft.AspNetCore.Components.WebView" Version="9.0.10" />
+		<PackageReference Include="GirCore.Gtk-4.0" Version="0.8.1" />
+		<PackageReference Include="GirCore.WebKit-6.0" Version="0.8.1" />
+		<PackageReference Include="Microsoft.AspNetCore.Components.WebView" Version="10.0.15" />
 	</ItemGroup>
 
 </Project>
