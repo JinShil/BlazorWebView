@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
+using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using System.Web;
 using WebKit;
@@ -13,12 +14,38 @@ namespace WebKitGtk;
 [UnsupportedOSPlatform("Windows")]
 public class BlazorWebView : WebView
 {
+	static readonly ConditionalWeakTable<WebContext, object> RegisteredContexts = new();
+	readonly WebViewManager _manager;
+
 	// Keep the public constructor available to existing callers while GirCore supports it.
 #pragma warning disable GirCore1007
 	public BlazorWebView(IServiceProvider serviceProvider)
 #pragma warning restore GirCore1007
 	{
-		_ = new WebViewManager(this, serviceProvider);
+		_manager = new WebViewManager(this, serviceProvider);
+
+		var context = WebContext ?? throw new InvalidOperationException("WebView.WebContext is null");
+		// A context accepts only one handler per scheme. Route each request back to its own view.
+		RegisteredContexts.GetValue(context, static context =>
+		{
+			context.RegisterUriScheme(WebViewManager.Scheme, RouteUriSchemeRequest);
+			return new object();
+		});
+
+		_manager.Navigate("/");
+	}
+
+	static void RouteUriSchemeRequest(URISchemeRequest request)
+	{
+		if (request.GetWebView() is BlazorWebView view)
+		{
+			view._manager.HandleUriScheme(request);
+			return;
+		}
+
+		using var error = GLib.Error.NewLiteral(Gio.Functions.IoErrorQuark(), (int)Gio.IOErrorEnum.NotSupported,
+			"The app URI scheme is only available to BlazorWebView instances.");
+		request.FinishError(error);
 	}
 }
 
@@ -26,7 +53,7 @@ public class BlazorWebView : WebView
 [UnsupportedOSPlatform("Windows")]
 class WebViewManager : Microsoft.AspNetCore.Components.WebView.WebViewManager
 {
-	const string Scheme = "app";
+	internal const string Scheme = "app";
 	const string BridgeWorld = "blazor-webview";
 	static readonly Uri BaseUri = new($"{Scheme}://localhost/");
 
@@ -44,15 +71,6 @@ class WebViewManager : Microsoft.AspNetCore.Components.WebView.WebViewManager
 		_logger = serviceProvider.GetService<ILogger<WebViewManager>>();
 
 		_webView = webView;
-
-		// This is necessary to automatically serve the files in the `_framework` virtual folder.
-		// Using `file://` will cause the webview to look for the `_framework` files on the file system,
-		// and it won't find them.
-		if (_webView.WebContext is null)
-		{
-			throw new Exception("WebView.WebContext is null");
-		}
-		_webView.WebContext.RegisterUriScheme(Scheme, HandleUriScheme);
 
 		Dispatcher.InvokeAsync(async () =>
 		{
@@ -120,15 +138,13 @@ class WebViewManager : Microsoft.AspNetCore.Components.WebView.WebViewManager
 		{
 			throw new Exception("Could not register script message handler");
 		}
-
-		Navigate("/");
 	}
 
 	readonly WebView _webView;
 	readonly string _relativeHostPath;
 	readonly ILogger<WebViewManager>? _logger;
 
-	void HandleUriScheme(URISchemeRequest request)
+	internal void HandleUriScheme(URISchemeRequest request)
 	{
 		if (request.GetScheme() != Scheme)
 		{
