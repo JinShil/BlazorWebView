@@ -207,14 +207,22 @@ class WebViewManager : Microsoft.AspNetCore.Components.WebView.WebViewManager
 		}
 
 		var uri = request.GetUri();
-		if (request.GetPath() == "/")
+		var path = request.GetPath();
+		var allowFallback = false;
+		if (!Path.HasExtension(path) && request.GetHttpMethod() == "GET")
+		{
+			// WebKit advertises HTML for document navigation, including a full reload.
+			using var requestHeaders = request.GetHttpHeaders();
+			allowFallback = requestHeaders.GetList("Accept")?.Contains("text/html", StringComparison.OrdinalIgnoreCase) == true;
+		}
+		if (path == "/")
 		{
 			uri += _relativeHostPath;
 		}
 
 		_logger?.LogDebug($"Fetching \"{uri}\"");
 
-		if (TryGetResponseContent(uri, false, out var statusCode, out var statusMessage, out var content, out var headers))
+		if (TryGetResponseContent(uri, allowFallback, out var statusCode, out var statusMessage, out var content, out var headers))
 		{
 			using var responseContent = content;
 			using var ms = new MemoryStream();
