@@ -12,7 +12,7 @@ namespace WebKitGtk;
 
 [UnsupportedOSPlatform("OSX")]
 [UnsupportedOSPlatform("Windows")]
-public class BlazorWebView : WebView
+public class BlazorWebView : WebView, IAsyncDisposable
 {
 	static readonly ConditionalWeakTable<WebContext, object> RegisteredContexts = new();
 	readonly WebViewManager _manager;
@@ -22,7 +22,8 @@ public class BlazorWebView : WebView
 	public BlazorWebView(IServiceProvider serviceProvider)
 #pragma warning restore GirCore1007
 	{
-		_manager = new WebViewManager(this, serviceProvider);
+		var options = serviceProvider.GetRequiredService<BlazorWebViewOptions>();
+		_manager = new WebViewManager(this, serviceProvider, options, new PhysicalFileProvider(options.ContentRoot));
 
 		var context = WebContext ?? throw new InvalidOperationException("WebView.WebContext is null");
 		// A context accepts only one handler per scheme. Route each request back to its own view.
@@ -32,19 +33,37 @@ public class BlazorWebView : WebView
 			return new object();
 		});
 
+		OnDestroy += static (sender, args) =>
+		{
+			if (sender is BlazorWebView view)
+			{
+				_ = view._manager.StopAsync();
+			}
+		};
 		_manager.Navigate("/");
 	}
 
+	/// <summary>Releases the view and waits for Blazor components and scoped services to finish disposing.</summary>
+	/// <remarks>Like other widget lifecycle operations, call this on the GTK thread.</remarks>
+	public ValueTask DisposeAsync()
+	{
+		var cleanup = _manager.StopAsync();
+		base.Dispose();
+		return new ValueTask(cleanup);
+	}
+
+	public override void Dispose() => _ = DisposeAsync();
+
 	static void RouteUriSchemeRequest(URISchemeRequest request)
 	{
-		if (request.GetWebView() is BlazorWebView view)
+		if (request.GetWebView() is BlazorWebView view && !view._manager.IsStopping)
 		{
 			view._manager.HandleUriScheme(request);
 			return;
 		}
 
 		using var error = GLib.Error.NewLiteral(Gio.Functions.IoErrorQuark(), (int)Gio.IOErrorEnum.NotSupported,
-			"The app URI scheme is only available to BlazorWebView instances.");
+			"No active BlazorWebView is available for the app URI request.");
 		request.FinishError(error);
 	}
 }
@@ -57,15 +76,15 @@ class WebViewManager : Microsoft.AspNetCore.Components.WebView.WebViewManager
 	const string BridgeWorld = "blazor-webview";
 	static readonly Uri BaseUri = new($"{Scheme}://localhost/");
 
-	public WebViewManager(WebView webView, IServiceProvider serviceProvider) : base(
+	public WebViewManager(WebView webView, IServiceProvider serviceProvider, BlazorWebViewOptions options, PhysicalFileProvider files) : base(
 		serviceProvider,
 		Dispatcher.CreateDefault(),
 		BaseUri,
-		new PhysicalFileProvider(serviceProvider.GetRequiredService<BlazorWebViewOptions>().ContentRoot),
+		files,
 		new(),
-		serviceProvider.GetRequiredService<BlazorWebViewOptions>().RelativeHostPath)
+		options.RelativeHostPath)
 	{
-		var options = serviceProvider.GetRequiredService<BlazorWebViewOptions>();
+		_files = files;
 		_relativeHostPath = options.RelativeHostPath;
 		var rootComponent = options.RootComponent;
 		_logger = serviceProvider.GetService<ILogger<WebViewManager>>();
@@ -77,7 +96,7 @@ class WebViewManager : Microsoft.AspNetCore.Components.WebView.WebViewManager
 			await AddRootComponentAsync(rootComponent, "#app", ParameterView.Empty);
 		});
 
-		var ucm = webView.GetUserContentManager();
+		_contentManager = webView.GetUserContentManager();
 		string[] appPages = [BaseUri.AbsoluteUri + "*"];
 
 		// The native handler is visible throughout its script world. Only this relay, injected
@@ -97,7 +116,7 @@ class WebViewManager : Microsoft.AspNetCore.Components.WebView.WebViewManager
 			BridgeWorld,
 			appPages,
 			null);
-		ucm.AddScript(relayScript);
+		_contentManager.AddScript(relayScript);
 
 		using var pageScript = UserScript.New(
 			source:
@@ -123,26 +142,62 @@ class WebViewManager : Microsoft.AspNetCore.Components.WebView.WebViewManager
 			injectionTime: UserScriptInjectionTime.Start,
 			appPages,
 			null);
-		ucm.AddScript(pageScript);
+		_contentManager.AddScript(pageScript);
 
-		UserContentManager.ScriptMessageReceivedSignal.Connect(ucm, (_, signalArgs) =>
-		{
-			if (Uri.TryCreate(_webView.GetUri(), UriKind.Absolute, out var sourceUri) &&
-				BaseUri.IsBaseOf(sourceUri) && signalArgs.Value.IsString())
-			{
-				MessageReceived(sourceUri, signalArgs.Value.ToString());
-			}
-		}, true, "webview");
-
-		if (!ucm.RegisterScriptMessageHandler("webview", BridgeWorld))
+		if (!_contentManager.RegisterScriptMessageHandler("webview", BridgeWorld))
 		{
 			throw new Exception("Could not register script message handler");
 		}
+		UserContentManager.ScriptMessageReceivedSignal.Connect(_contentManager, HandleScriptMessage, true, "webview");
 	}
 
 	readonly WebView _webView;
+	readonly PhysicalFileProvider _files;
+	readonly UserContentManager _contentManager;
 	readonly string _relativeHostPath;
 	readonly ILogger<WebViewManager>? _logger;
+	Task? _cleanup;
+
+	internal bool IsStopping { get; private set; }
+
+	internal Task StopAsync()
+	{
+		if (IsStopping)
+		{
+			return _cleanup ?? Task.CompletedTask;
+		}
+
+		IsStopping = true;
+		UserContentManager.ScriptMessageReceivedSignal.Disconnect(_contentManager, HandleScriptMessage);
+		_contentManager.UnregisterScriptMessageHandler("webview", BridgeWorld);
+		return _cleanup = DisposeBlazorAsync();
+	}
+
+	async Task DisposeBlazorAsync()
+	{
+		try
+		{
+			await Dispatcher.InvokeAsync(() => DisposeAsync().AsTask());
+		}
+		catch (Exception exception)
+		{
+			_logger?.LogError(exception, "Failed to dispose the Blazor WebView.");
+			throw;
+		}
+		finally
+		{
+			_files.Dispose();
+		}
+	}
+
+	void HandleScriptMessage(UserContentManager sender, UserContentManager.ScriptMessageReceivedSignalArgs args)
+	{
+		if (!IsStopping && Uri.TryCreate(_webView.GetUri(), UriKind.Absolute, out var sourceUri) &&
+			BaseUri.IsBaseOf(sourceUri) && args.Value.IsString())
+		{
+			MessageReceived(sourceUri, args.Value.ToString());
+		}
+	}
 
 	internal void HandleUriScheme(URISchemeRequest request)
 	{
@@ -192,6 +247,11 @@ class WebViewManager : Microsoft.AspNetCore.Components.WebView.WebViewManager
 
 	async Task DispatchMessageAsync(string message)
 	{
+		if (IsStopping)
+		{
+			return;
+		}
+
 		// Check the document at evaluation time because navigation can occur after a message is queued.
 		var script = $$"""
 			if (this.location.protocol === "{{BaseUri.Scheme}}:" && this.location.host === "{{BaseUri.Authority}}") {

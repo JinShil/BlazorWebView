@@ -56,7 +56,35 @@ internal class Program : IHostedService
 
 			var webView = new BlazorWebView(_serviceProvider);
 			window.SetChild(webView);
+			window.OnCloseRequest += (closingWindow, closeArgs) =>
+			{
+				_ = DisposeWebViewAsync();
+				return false;
+			};
 			window.Show();
+
+			async Task DisposeWebViewAsync()
+			{
+				// Keep the GTK loop running until cleanup finishes, even when the last window closes.
+				_app.Hold();
+				try
+				{
+					window.SetChild(null);
+					await webView.DisposeAsync();
+				}
+				catch (Exception exception)
+				{
+					_serviceProvider.GetService<ILogger<Program>>()?.LogError(exception, "Failed to close the Blazor WebView.");
+				}
+				finally
+				{
+					GLib.Functions.IdleAdd(GLib.Constants.PRIORITY_DEFAULT, () =>
+					{
+						_app.Release();
+						return false;
+					});
+				}
+			}
 
 			// Allow opening developer tools
 			webView.GetSettings().EnableDeveloperExtras = true;
