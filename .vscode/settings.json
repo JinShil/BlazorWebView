@@ -1,7 +1,8 @@
 {
     "projectName": "WebKitGtk.Test",
     "targetMachine": "192.168.0.21",
-    "targetDir": "debug/",
+    "targetUser": "pi",
+    "targetDir": "/home/pi/debug",
     "files.exclude": {
         "**/bin": true,
         "**/obj": true

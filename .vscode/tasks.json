@@ -8,6 +8,8 @@
             "args": [
                 "build",
                 "${workspaceFolder}/${config:projectName}/${config:projectName}.csproj",
+                "--configuration",
+                "Debug",
                 "/property:GenerateFullPaths=true",
                 "/consoleloggerparameters:NoSummary"
             ],
@@ -56,35 +58,19 @@
             "problemMatcher": "$msCompile"
         },
         {
-            "label": "predeploy",
-            "dependsOn": "publish Remote",
-            "command": "ssh",
-            "type": "shell",
-            "args": [
-                "pi@${config:targetMachine}",
-                "mkdir -p ${config:targetDir}"
-            ],
-            "problemMatcher": []
-        },
-        {
             "label": "deploy",
-            "dependsOn": "predeploy",
-            "command": "bash",
-            "type": "shell",
+            "dependsOn": "publish Remote",
+            "command": "rsync",
+            "type": "process",
             "args": [
-                "-c",
-                "rsync -ruv --delete ${workspaceFolder}/${config:projectName}/bin/Debug/net8.0/linux-arm64/publish/* pi@${config:targetMachine}:${config:targetDir}"
-            ],
-            "problemMatcher": []
-        },
-        {
-            "label": "postdeploy",
-            "dependsOn": "deploy",
-            "command": "ssh",
-            "type": "shell",
-            "args": [
-                "pi@${config:targetMachine}",
-                "chmod +x ${config:targetDir}/${config:projectName}"
+                "-rlptv",
+                "--delete",
+                "--mkpath",
+                "--protect-args",
+                "--rsh",
+                "ssh -o BatchMode=yes",
+                "${workspaceFolder}/${config:projectName}/bin/Debug/net10.0/linux-arm64/publish/",
+                "${config:targetUser}@${config:targetMachine}:${config:targetDir}/"
             ],
             "problemMatcher": []
         }

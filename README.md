@@ -1,67 +1,59 @@
 # BlazorWebView
-A [WebKitGTK](https://webkitgtk.org/) WebView, utilizing [Gir.Core](https://gircore.github.io/), for running [Blazor Hybrid](https://learn.microsoft.com/en-us/aspnet/core/blazor/hybrid/) applications on Linux without the need to compile a native library.  It is analagous to the [Winforms BlazorWebView](https://learn.microsoft.com/en-us/dotnet/api/microsoft.aspnetcore.components.webview.windowsforms.blazorwebview) or the [WPF BlazorWebView](https://learn.microsoft.com/en-us/dotnet/api/microsoft.aspnetcore.components.webview.wpf), but for Linux instead of Windows.
 
-Blazor Hybrid apps allow one to create Blazor desktop applications that uses the local machine's .NET runtime (not Blazor WASM), has full access to local resources (not sandboxed), and does not require hosting through a web server (e.g. Blazor server). It is just like any other desktop application written in C#, but uses Blazor and web technologies to implement the user interface.
+BlazorWebView hosts Blazor Hybrid applications in a WebKitGTK view on Linux. It serves the same role in a GTK application as the Windows Forms and WPF `BlazorWebView` controls do in their respective frameworks. [Microsoft's Blazor Hybrid documentation](https://learn.microsoft.com/en-us/aspnet/core/blazor/hybrid/?view=aspnetcore-10.0)
+
+Razor components run in the desktop application's .NET process and render into the embedded web view over a local interop channel. The C# code can access local resources with the permissions of the desktop process. The app runs without a separate web server.
 
 ## Why?
-Microsoft has decided to not support Maui on Linux, so there is currently no way to create Blazor Hybrid apps on Linux using *only* C#.
+
+BlazorWebView provides a C# host for running Blazor Hybrid on Linux, which is outside the set of platforms officially supported by Microsoft for .NET MAUI. [.NET MAUI supported platforms](https://learn.microsoft.com/en-us/dotnet/maui/supported-platforms?view=net-maui-10.0)
 
 ## How?
-BlazorWebView uses some of the same code as [Steve Sanderson's WebWindow](https://github.com/SteveSandersonMS/WebWindow) and leverages [Microsoft's WebView infrastructure](https://github.com/dotnet/aspnetcore/tree/main/src/Components/WebView) to get Blazor Hybrid working.  However, it differs from WebWindow in that it doesn't require one to compile a native shared library in C++, instead utilizing [Gir.Core](https://gircore.github.io/) to call into the native libraries.   This has the benefit that, as long as the native libraries are installed on the Linux system, one only needs to use the `dotnet` CLI to build and run BlazorWebView.
+
+The implementation draws on [Steve Sanderson's WebWindow](https://github.com/SteveSandersonMS/WebWindow) and uses [ASP.NET Core's WebView infrastructure](https://github.com/dotnet/aspnetcore/tree/main/src/Components/WebView). It calls the system's GTK and WebKitGTK libraries through [Gir.Core](https://gircore.github.io/), so building this repository requires no separate native build step.
 
 ## Screenshot
-![Screenshot](./Screens/screenshot.png "Screenshot")
+
+![Blazor Hybrid sample running in a GTK window](./Screens/screenshot.png)
 
 ## Demonstration
 
-### Using a Linux terminal
+### Prerequisites
+
+- The .NET 10 SDK. Both projects target `net10.0`.
+- A graphical Linux session with GTK 4 and the WebKitGTK 6.0 API. The sample also uses libadwaita 1.
+
+On Ubuntu 26.10, 26.04 LTS, and 24.04 LTS, install the SDK and native dependencies with `apt`. The WebKitGTK and libadwaita packages pull in GTK 4. [.NET installation on Ubuntu](https://learn.microsoft.com/en-us/dotnet/core/install/linux-ubuntu-install) · [WebKitGTK package](https://packages.ubuntu.com/resolute/amd64/libwebkitgtk-6.0-4) · [libadwaita package](https://packages.ubuntu.com/ca/resolute/libadwaita-1-0)
+
+```sh
+sudo apt update
+sudo apt install dotnet-sdk-10.0 libwebkitgtk-6.0-4 libadwaita-1-0
 ```
+
+### Using a Linux terminal
+
+```sh
 git clone https://github.com/JinShil/BlazorWebView.git
 cd BlazorWebView/WebKitGtk.Test
 dotnet run
 ```
 
+### Using WSL 2
+
+Run the Linux terminal commands inside a distribution with WSL 2 GUI support. [Repository setup notes](./WSL2.md) · [Microsoft's WSL GUI documentation](https://learn.microsoft.com/en-us/windows/wsl/tutorials/gui-apps)
+
 ### Using Visual Studio Code
-On a Linux computer, simply open this repository in Visual Studio Code and press F5 to start a debug session.
 
-### Debugging a Remote ARM Linux Instance from Visual Studio
-This repository's solution has a "Remote ARM Linux" debug configuration that can be used to deploy and debug an instance of the test application on a Remote ARM Linux device.  Install the [Remote .NET Debugger Extension](http://www.comfilewiki.co.kr/en/doku.php?id=comfilepi:dotnet_core_development:remote_debugger:index), and follow the instructions there to utilize it.  Upvote [this issue](https://developercommunity.visualstudio.com/t/Convenient-way-to-add-a-remote-debug-con/917516) if you'd like Microsoft to add this capability to Visual Studio.
+With Microsoft's C# extension installed, open the repository in Visual Studio Code on Linux and press **F5** to build and debug the sample.
 
-### Ubuntu 24.04 bwrap error fix
-Running the demo project may fail with the following error on ubuntu 24.04:
+### Debugging a remote ARM Linux device from Visual Studio
 
-    bwrap: setting up uid map: Permission denied
-
-This is due to the Ubuntu developers' decision to use AppArmor to restrict the creation of user namespaces. Below are the steps for applying a new AppArmor profile to enable user namespace restriction:
-
-```sh
-# Download the new profile:
-
-sudo wget -O /etc/apparmor.d/bwrap-userns-restrict "https://gitlab.com/apparmor/apparmor/-/raw/master/profiles/apparmor/profiles/extras/bwrap-userns-restrict?ref_type=heads&inline=false"
-
-# Load the new profile into AppArmor:
-sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
-
-# Restart the AppArmor service:
-sudo systemctl restart apparmor
-```
+The sample project defines a `Remote ARM Linux` launch profile in [`launchSettings.json`](./WebKitGtk.Test/Properties/launchSettings.json). It uses Comfile Technology's Remote .NET Debugger extension for Visual Studio on Windows. Set the remote host and user, install the .NET 10 runtime and native dependencies on the target, and follow the extension's setup instructions for SSH and `vsdbg`. [Remote .NET Debugger documentation](https://www.comfilewiki.co.kr/en/doku.php?id=comfilepi:dotnet_core_development:remote_debugger:index)
 
 ## Usage
-See the project in [WebKitGtk.Test](https://github.com/JinShil/BlazorWebView/tree/main/WebKitGtk.Test) for an example illustrating how to create a Blazor Hybrid application using the BlazorWebView.
 
-You may need to install the following packages:
-* libadwaita-1-0
-* libwebkitgtk-6.0-4
+Reference the [WebKitGtk project](./WebKitGtk/WebKitGtk.csproj) from your GTK 4 application. The sample's [`Program.cs`](./WebKitGtk.Test/Program.cs) shows how to register the root Razor component and HTML host page with `AddBlazorWebViewOptions`, initialize WebKit, and add a `BlazorWebView` to a GTK window.
 
-## Status
-This project was tested on:
-- Windows Subsystem for Linux. Detailed setup instructions are available [here](./WSL2.md).
-- Raspberry Pi Bullseye 64-bit
-- Debian Bullseye 64-bit.
-- Ubuntu 24.04 LTS desktop amd64
+## Related NuGet package
 
-The root .vscode directory has the necessary configuration files to build, deploy, and debug a Raspberry Pi from a Debian Bullseyse 64-bit workstation PC.
-
-## Nuget Package
-
-For a Nuget package derived from this project, See [WebKit.BlazorWebView.GirCore](https://www.nuget.org/packages/WebKit.BlazorWebView.GirCore/).
+Ferenc Czirok maintains a separate package derived from this project. [WebKit.BlazorWebView.GirCore on NuGet](https://www.nuget.org/packages/WebKit.BlazorWebView.GirCore/)
