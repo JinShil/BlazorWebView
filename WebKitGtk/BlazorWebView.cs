@@ -164,7 +164,17 @@ class WebViewManager : Microsoft.AspNetCore.Components.WebView.WebViewManager
 		_webView.LoadUri(absoluteUri.ToString());
 	}
 
-	protected override async void SendMessage(string message)
+	protected override void SendMessage(string message)
+	{
+		// Blazor can send messages from a worker thread after an async render or JS interop.
+		GLib.Functions.IdleAdd(GLib.Constants.PRIORITY_DEFAULT, () =>
+		{
+			_ = DispatchMessageAsync(message);
+			return false;
+		});
+	}
+
+	async Task DispatchMessageAsync(string message)
 	{
 		// Check the document at evaluation time because navigation can occur after a message is queued.
 		var script = $$"""
@@ -173,6 +183,13 @@ class WebViewManager : Microsoft.AspNetCore.Components.WebView.WebViewManager
 			}
 			""";
 		_logger?.LogDebug($"Dispatching `{script}`");
-		_ = await _webView.EvaluateJavascriptAsync(script);
+		try
+		{
+			_ = await _webView.EvaluateJavascriptAsync(script);
+		}
+		catch (Exception exception)
+		{
+			_logger?.LogError(exception, "Failed to dispatch a Blazor WebView message.");
+		}
 	}
 }
