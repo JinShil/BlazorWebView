@@ -2,6 +2,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Hosting;
+using System.IO;
 using System.Runtime.Versioning;
 using WebKitGtk.Test.Data;
 using System.Threading.Tasks;
@@ -30,7 +31,7 @@ internal class Program : IHostedService
 			new BlazorWebViewOptions()
 			{
 				RootComponent = typeof(WebKitGtk.Test.App),
-				HostPath = "wwwroot/index.html"
+				HostPath = Path.Combine(AppContext.BaseDirectory, "wwwroot", "index.html")
 			}
 		)
 		.AddSingleton<WeatherForecastService>()
