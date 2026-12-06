@@ -78,7 +78,7 @@ class WebViewManager : Microsoft.AspNetCore.Components.WebView.WebViewManager
 
 	public WebViewManager(WebView webView, IServiceProvider serviceProvider, BlazorWebViewOptions options, PhysicalFileProvider files) : base(
 		serviceProvider,
-		Dispatcher.CreateDefault(),
+		new GtkDispatcher(),
 		BaseUri,
 		files,
 		new(),
@@ -91,10 +91,7 @@ class WebViewManager : Microsoft.AspNetCore.Components.WebView.WebViewManager
 
 		_webView = webView;
 
-		Dispatcher.InvokeAsync(async () =>
-		{
-			await AddRootComponentAsync(rootComponent, "#app", ParameterView.Empty);
-		});
+		_ = Dispatcher.InvokeAsync(() => AddRootComponentAsync(rootComponent, "#app", ParameterView.Empty));
 
 		_contentManager = webView.GetUserContentManager();
 		string[] appPages = [BaseUri.AbsoluteUri + "*"];
@@ -254,15 +251,8 @@ class WebViewManager : Microsoft.AspNetCore.Components.WebView.WebViewManager
 		_webView.LoadUri(absoluteUri.ToString());
 	}
 
-	protected override void SendMessage(string message)
-	{
-		// Blazor can send messages from a worker thread after an async render or JS interop.
-		GLib.Functions.IdleAdd(GLib.Constants.PRIORITY_DEFAULT, () =>
-		{
-			_ = DispatchMessageAsync(message);
-			return false;
-		});
-	}
+	// Blazor's IPC sender invokes this through the GTK dispatcher.
+	protected override void SendMessage(string message) => _ = DispatchMessageAsync(message);
 
 	async Task DispatchMessageAsync(string message)
 	{
