@@ -223,19 +223,29 @@ class WebViewManager : Microsoft.AspNetCore.Components.WebView.WebViewManager
 
 		_logger?.LogDebug($"Fetching \"{uri}\"");
 
-		if (TryGetResponseContent(uri, allowFallback, out var statusCode, out var statusMessage, out var content, out var headers))
+		if (!TryGetResponseContent(uri, allowFallback, out var statusCode, out var statusMessage, out var content, out var headers))
 		{
-			using var responseContent = content;
-			using var ms = new MemoryStream();
-			responseContent.CopyTo(ms);
-			using var bytes = GLib.Bytes.New(ms.GetBuffer().AsSpan(0, (int)ms.Length));
-			using var inputStream = Gio.MemoryInputStream.NewFromBytes(bytes);
-			request.Finish(inputStream, ms.Length, headers["Content-Type"]);
+			using var error = GLib.Error.NewLiteral(Gio.Functions.IoErrorQuark(), (int)Gio.IOErrorEnum.NotSupported,
+				"The requested URI is outside the app origin.");
+			request.FinishError(error);
+			return;
 		}
-		else
+
+		using var responseContent = content;
+		using var ms = new MemoryStream();
+		responseContent.CopyTo(ms);
+		using var bytes = GLib.Bytes.New(ms.GetBuffer().AsSpan(0, (int)ms.Length));
+		using var inputStream = Gio.MemoryInputStream.NewFromBytes(bytes);
+		using var response = URISchemeResponse.New(inputStream, ms.Length);
+		response.SetStatus((uint)statusCode, statusMessage);
+		response.SetContentType(headers["Content-Type"]);
+		using var httpHeaders = Soup.MessageHeaders.New(Soup.MessageHeadersType.Response);
+		foreach (var (name, value) in headers)
 		{
-			throw new Exception($"Failed to serve \"{uri}\". {statusCode} - {statusMessage}");
+			httpHeaders.Append(name, value);
 		}
+		response.SetHttpHeaders(httpHeaders);
+		request.FinishWithResponse(response);
 	}
 
 	protected override void NavigateCore(Uri absoluteUri)
