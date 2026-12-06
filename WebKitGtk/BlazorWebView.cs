@@ -206,7 +206,8 @@ class WebViewManager : Microsoft.AspNetCore.Components.WebView.WebViewManager
 			throw new Exception($"Invalid scheme \"{request.GetScheme()}\"");
 		}
 
-		var uri = request.GetUri();
+		// The browser keeps its full URL. The file provider only needs the path.
+		var uri = new Uri(request.GetUri()).GetLeftPart(UriPartial.Path);
 		var path = request.GetPath();
 		var allowFallback = false;
 		if (!Path.HasExtension(path) && request.GetHttpMethod() == "GET")
